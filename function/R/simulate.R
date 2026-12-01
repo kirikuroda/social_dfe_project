@@ -593,6 +593,13 @@ simulate_benchmark <- function(
 #     s_t     = tanh(social_lo_t)            (signed, |s_t| is social strength)
 #     align_t = u_t * s_t                    (stopping only)
 #
+# TIMING OF SOCIAL INFORMATION (as in the task and in 02_stan_data.R). A member
+# who stops after m samples makes the consequential choice in frame m + 1,
+# while the others draw sample m + 1, and the choice is displayed together with
+# their (m + 1)-th outcome. It therefore enters the others' stopping and choice
+# decisions from step m + 1 and their sampling decisions from step m + 2.
+# Members who stop at the same step do not see each other.
+#
 # Every parameter is accepted as a scalar (recycled to all members) OR a vector
 # of length group_size, so ANY parameter can be manipulated/swept by the caller
 # simply by passing the swept value(s) for that argument while leaving the rest
@@ -727,18 +734,25 @@ simulate_group_full <- function(
 
     social_A_count <- 0L
     social_B_count <- 0L
+    # Counts one step back: choices of members who stopped at step t - 2 or
+    # earlier, i.e. those already displayed when sample t is drawn.
+    social_A_lag <- 0L
+    social_B_lag <- 0L
 
     for (t in seq_len(max_samples)) {
-      # Snapshot social info at start of step t; choices made this step are
-      # only visible from step t+1 onward.
+      # Choices of members who stopped at step t - 1 or earlier. They are
+      # displayed with the outcome of sample t, so they inform the stopping and
+      # choice decisions of step t; choices made this step are not visible
+      # until step t + 1.
       social_A_at_t <- social_A_count
       social_B_at_t <- social_B_count
       new_social_A  <- 0L
       new_social_B  <- 0L
 
       # Smoothed social cue (sampling stage), shared across not-yet-stopped
-      # subjects
-      social_lo_pre <- log((social_B_at_t + 0.1) / (social_A_at_t + 0.1))
+      # subjects. Sample t is drawn before the step-t display, so it uses the
+      # lagged counts.
+      social_lo_pre <- log((social_B_lag + 0.1) / (social_A_lag + 0.1))
       cue_social    <- tanh(social_lo_pre) / 2
 
       for (s in seq_len(group_size)) {
@@ -841,11 +855,11 @@ simulate_group_full <- function(
         cue_switch_vec[s] <- if (sampled_option == 1L) -0.5 else 0.5
         sampled_outcomes_mat[s, t] <- outcome
 
-        # Social info available to the stopping/choice sub-model: counts
-        # visible at the start of the step plus members who have stopped
-        # earlier THIS step.
-        social_A_for_stop <- social_A_at_t + new_social_A
-        social_B_for_stop <- social_B_at_t + new_social_B
+        # Social info available to the stopping/choice sub-model: choices of
+        # members who stopped at an earlier step. Members who stop at this same
+        # step decide simultaneously and do not see each other.
+        social_A_for_stop <- social_A_at_t
+        social_B_for_stop <- social_B_at_t
 
         # ---- 3. Beliefs after the update (drive stopping & choice) ----
         n_A <- n_A_high[s] + n_A_low[s]
@@ -958,6 +972,8 @@ simulate_group_full <- function(
         }
       }  # end subject loop
 
+      social_A_lag   <- social_A_at_t
+      social_B_lag   <- social_B_at_t
       social_A_count <- social_A_count + new_social_A
       social_B_count <- social_B_count + new_social_B
       if (all(stopped)) break
