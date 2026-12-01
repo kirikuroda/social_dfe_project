@@ -4,8 +4,8 @@
 # data and sampler settings, as the corresponding sections of 02_modeling.R,
 # without the brms regressions and the alternative group models.
 #
-# Usage: Rscript analysis/02_fit_main.R [solo] [group_full]
-# With no arguments both models are fitted.
+# Choose the models to fit in `models_to_fit` below, then run the script (e.g.
+# Source in RStudio).
 #
 # Unlike 02_modeling.R, this script does NOT skip a model whose fit already
 # exists: it refits and OVERWRITES output/fit/fit_solo.rds and
@@ -18,16 +18,16 @@ library(cmdstanr)
 # stan_data_solo, stan_data_group (also writes output/fit/group_scales.rds)
 source(here("analysis/02_stan_data.R"))
 
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) == 0) args <- c("solo", "group_full")
-stopifnot(all(args %in% c("solo", "group_full")))
+# Models to fit. Remove the one you do not want to run.
+models_to_fit <- c("solo", "group_full")
+stopifnot(all(models_to_fit %in% c("solo", "group_full")))
 
 dir.create(here("output/fit"), recursive = TRUE, showWarnings = FALSE)
 
 
 # Solo condition model -------------------------------------------------------
 
-if ("solo" %in% args) {
+if ("solo" %in% models_to_fit) {
   model_solo <- cmdstan_model(
     here("function/Stan/solo.stan"),
     cpp_options = list(stan_threads = TRUE)
@@ -51,7 +51,7 @@ if ("solo" %in% args) {
 
 # Full model for the group condition -----------------------------------------
 
-if ("group_full" %in% args) {
+if ("group_full" %in% models_to_fit) {
   model_group_full <- cmdstan_model(
     here("function/Stan/group_full.stan"),
     cpp_options = list(stan_threads = TRUE)

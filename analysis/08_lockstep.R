@@ -19,11 +19,9 @@
 # The base Stan inputs come from 02_stan_data.R, so these models differ from
 # solo.stan / group_full.stan (02_fit_main.R) only in the extra covariates.
 #
-# Usage: Rscript analysis/08_lockstep.R [variant ...]
-#   group variants: group_time, group_ndec, group_time_ndec
-#   solo variant:   solo_time
-# With no arguments every variant is fitted. Each fit is cached in
-# output/fit/fit_<variant>.rds; delete the file to re-run.
+# Choose the models to fit in `variants_to_fit` below, then run the script
+# (e.g. Source in RStudio). Each fit is cached in output/fit/fit_<variant>.rds;
+# delete the file to re-run.
 
 library(tidyverse)
 library(here)
@@ -39,9 +37,15 @@ variants <- list(
   solo_time       = c("elapsed")
 )
 
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) == 0) args <- names(variants)
-stopifnot(all(args %in% names(variants)))
+# Models to fit: any of the names in `variants`. Remove the ones you do not
+# want to run.
+variants_to_fit <- c(
+  "group_time",
+  "group_ndec",
+  "group_time_ndec",
+  "solo_time"
+)
+stopifnot(all(variants_to_fit %in% names(variants)))
 
 
 # Timing of every sample ---------------------------------------------------
@@ -156,7 +160,7 @@ make_stan_data <- function(variant) {
 
 # Fit models -----------------------------------------------------------------
 
-for (variant in args) {
+for (variant in variants_to_fit) {
   fit_path <- here("output/fit", paste0("fit_", variant, ".rds"))
   if (file.exists(fit_path)) next
 
