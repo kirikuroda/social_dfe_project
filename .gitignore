@@ -37,6 +37,8 @@ function/Stan/group_constant
 function/Stan/group_full
 function/Stan/group_full_2
 function/Stan/group_value_shaping
+function/Stan/group_full_extra
+function/Stan/solo_extra
 function/Stan/*.hpp
 cat
 cat.pub
