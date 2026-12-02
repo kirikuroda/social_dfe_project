@@ -7,6 +7,10 @@
 #            so far in the round (s). For each sample this is the interval
 #            between the participant's own key press and the onset of the
 #            outcome feedback, which appears once every member has responded.
+#   wait_last  the same interval for the current sample only (s, entered as
+#            log1p because it is right-skewed and can be zero): the wait
+#            experienced just before the stopping decision, as opposed to the
+#            cumulative `wait`.
 #   elapsed  time elapsed from the start of the round to the onset of the
 #            feedback for the current sample (s).
 #   dec2-4   indicators that at least 2, 3, 4 peers have decided. Together with
@@ -34,6 +38,7 @@ variants <- list(
   group_time      = c("wait", "elapsed"),
   group_ndec      = c("dec2", "dec3", "dec4"),
   group_time_ndec = c("wait", "elapsed", "dec2", "dec3", "dec4"),
+  group_time_ndec_last = c("wait", "wait_last", "elapsed", "dec2", "dec3", "dec4"),
   solo_time       = c("elapsed")
 )
 
@@ -43,6 +48,7 @@ variants_to_fit <- c(
   # "group_time",
   # "group_ndec",
   "group_time_ndec",
+  "group_time_ndec_last",
   "solo_time"
 )
 stopifnot(all(variants_to_fit %in% names(variants)))
@@ -68,11 +74,12 @@ df_timing <- df_trials |>
   group_by(subject_id, trial_number) |>
   mutate(
     sample_id = row_number(),
+    wait_last = log1p((feedback - press) / 1000),
     wait      = cumsum(feedback - press) / 1000,
     elapsed   = feedback / 1000
   ) |>
   ungroup() |>
-  select(subject_id, trial_number, sample_id, wait, elapsed)
+  select(subject_id, trial_number, sample_id, wait, wait_last, elapsed)
 
 # Attach the covariates to the sample-level rows in their original order (the
 # order of the segment-level Stan vectors), and flag
@@ -93,7 +100,7 @@ add_covariates <- function(df_seg) {
   stopifnot(
     nrow(out) == nrow(df_seg),
     identical(out$trial_id, df_seg$trial_id),
-    !anyNA(out$wait), !anyNA(out$elapsed)
+    !anyNA(out$wait), !anyNA(out$wait_last), !anyNA(out$elapsed)
   )
   out
 }
@@ -119,6 +126,8 @@ elapsed_pool <- c(seg_solo$elapsed[seg_solo$can_stop],
 extra_scales <- list(
   wait    = c(center = mean(seg_group$wait[seg_group$can_stop]),
     scale = sd(seg_group$wait[seg_group$can_stop])),
+  wait_last = c(center = mean(seg_group$wait_last[seg_group$can_stop]),
+    scale = sd(seg_group$wait_last[seg_group$can_stop])),
   elapsed = c(center = mean(elapsed_pool), scale = sd(elapsed_pool))
 )
 standardize <- function(seg) {
@@ -126,6 +135,8 @@ standardize <- function(seg) {
     mutate(
       wait    = (wait - extra_scales$wait[["center"]]) /
         extra_scales$wait[["scale"]],
+      wait_last = (wait_last - extra_scales$wait_last[["center"]]) /
+        extra_scales$wait_last[["scale"]],
       elapsed = (elapsed - extra_scales$elapsed[["center"]]) /
         extra_scales$elapsed[["scale"]]
     )
@@ -141,7 +152,7 @@ saveRDS(extra_scales, here("output/fit/lockstep_scales.rds"))
 message("Scales (s): ", paste(capture.output(str(extra_scales)), collapse = "\n"))
 print(round(cor(
   seg_group |> filter(can_stop) |>
-    select(step = sample_id, wait, elapsed, n_decided)
+    select(step = sample_id, wait, wait_last, elapsed, n_decided)
 ), 2))
 print(with(
   seg_group |> filter(can_stop),
