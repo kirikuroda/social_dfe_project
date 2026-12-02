@@ -40,8 +40,8 @@ variants <- list(
 # Models to fit: any of the names in `variants`. Remove the ones you do not
 # want to run.
 variants_to_fit <- c(
-  "group_time",
-  "group_ndec",
+  # "group_time",
+  # "group_ndec",
   "group_time_ndec",
   "solo_time"
 )
