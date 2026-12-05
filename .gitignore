@@ -41,4 +41,5 @@ function/Stan/group_full_extra
 function/Stan/solo_extra
 function/Stan/*.hpp
 cat
-cat.pub
+cat.pub# Rendered documentation (regenerable from docs/*.qmd)
+docs/*.html
