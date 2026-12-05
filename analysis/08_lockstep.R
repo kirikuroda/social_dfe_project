@@ -13,7 +13,13 @@
 #            cumulative `wait`.
 #   elapsed  time elapsed from the start of the round to the onset of the
 #            feedback for the current sample (s).
-#   dec2-4   indicators that at least 2, 3, 4 peers have decided. Together with
+#   pace_prev  pace of the group in the preceding round (log s per sample): the
+#            time until the feedback for the second sample, divided by 2. No
+#            member can stop before the second sample, so this measures how
+#            slowly the group moves independently of how many samples were
+#            drawn. It is constant within a round; the first round, which has
+#            no preceding round, is set to the mean.
+#   dec2-4  indicators that at least 2, 3, 4 peers have decided. Together with
 #            beta_social_intercept (at least 1 peer) they give one stopping
 #            offset per number of decided peers.
 #
@@ -39,6 +45,8 @@ variants <- list(
   group_ndec      = c("dec2", "dec3", "dec4"),
   group_time_ndec = c("wait", "elapsed", "dec2", "dec3", "dec4"),
   group_time_ndec_last = c("wait", "wait_last", "elapsed", "dec2", "dec3", "dec4"),
+  group_time_ndec_last_pace = c("wait", "wait_last", "elapsed", "pace_prev",
+    "dec2", "dec3", "dec4"),
   solo_time       = c("elapsed")
 )
 
@@ -49,6 +57,7 @@ variants_to_fit <- c(
   # "group_ndec",
   "group_time_ndec",
   "group_time_ndec_last",
+  "group_time_ndec_last_pace",
   "solo_time"
 )
 stopifnot(all(variants_to_fit %in% names(variants)))
@@ -116,6 +125,34 @@ seg_group <- add_covariates(df_sampling_group) |>
     dec4 = as.numeric(n_decided >= 4)
   )
 
+# Pace of the group in the preceding round. In each round the pace is the time
+# until the feedback for the second sample, divided by 2 and averaged over the
+# members; the log is taken because it is right-skewed. The preceding round is
+# the previous trial of the group in the data (attention-check trials are not
+# included). It is NA in the first round, which is set to the mean below.
+df_pace <- df_trials |>
+  filter(condition == "group") |>
+  transmute(
+    subject_id, group_id, trial_number,
+    pace = map_dbl(feedback_time_samples,
+      \(x) parse_list_string(x)[2] / 2) / 1000
+  ) |>
+  group_by(group_id, trial_number) |>
+  mutate(pace = mean(pace)) |>
+  ungroup() |>
+  arrange(subject_id, trial_number) |>
+  group_by(subject_id) |>
+  mutate(pace_prev = log(lag(pace))) |>
+  ungroup() |>
+  select(subject_id, trial_number, pace_prev)
+
+seg_group <- seg_group |>
+  left_join(df_pace, by = c("subject_id", "trial_number"))
+stopifnot(
+  nrow(seg_group) == nrow(df_sampling_group),
+  identical(seg_group$trial_id, df_sampling_group$trial_id)
+)
+
 # Center and scale the time covariates over the stopping-eligible steps, as for
 # the other stopping predictors. Elapsed time is standardized over both
 # conditions so its coefficient is comparable between the solo and group
@@ -128,6 +165,9 @@ extra_scales <- list(
     scale = sd(seg_group$wait[seg_group$can_stop])),
   wait_last = c(center = mean(seg_group$wait_last[seg_group$can_stop]),
     scale = sd(seg_group$wait_last[seg_group$can_stop])),
+  pace_prev = c(
+    center = mean(seg_group$pace_prev[seg_group$can_stop], na.rm = TRUE),
+    scale = sd(seg_group$pace_prev[seg_group$can_stop], na.rm = TRUE)),
   elapsed = c(center = mean(elapsed_pool), scale = sd(elapsed_pool))
 )
 standardize <- function(seg) {
@@ -142,7 +182,15 @@ standardize <- function(seg) {
     )
 }
 seg_solo_z  <- standardize(seg_solo)
-seg_group_z <- standardize(seg_group)
+# The pace of the preceding round exists only in the group condition. After
+# standardization the first round of each group (no preceding round) is set to
+# 0, i.e. the mean.
+seg_group_z <- standardize(seg_group) |>
+  mutate(
+    pace_prev = (pace_prev - extra_scales$pace_prev[["center"]]) /
+      extra_scales$pace_prev[["scale"]],
+    pace_prev = replace_na(pace_prev, 0)
+  )
 
 saveRDS(extra_scales, here("output/fit/lockstep_scales.rds"))
 
@@ -152,7 +200,8 @@ saveRDS(extra_scales, here("output/fit/lockstep_scales.rds"))
 message("Scales (s): ", paste(capture.output(str(extra_scales)), collapse = "\n"))
 print(round(cor(
   seg_group |> filter(can_stop) |>
-    select(step = sample_id, wait, wait_last, elapsed, n_decided)
+    select(step = sample_id, wait, wait_last, elapsed, pace_prev, n_decided),
+  use = "pairwise.complete.obs"
 ), 2))
 print(with(
   seg_group |> filter(can_stop),
