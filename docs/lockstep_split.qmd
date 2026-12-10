@@ -1,0 +1,246 @@
+---
+title: "Robustness of the stopping results: separating waiting time from the participant's own pace"
+author: "Kiri Kuroda"
+date: 2026-12-10
+format:
+  html:
+    toc: true
+    highlight-style: github
+    embed-resources: true
+    include-in-header:
+      text: |
+        <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+        <style>body { font-family: 'Roboto', sans-serif; }</style>
+execute:
+  eval: false
+---
+
+## Summary
+
+- The pace of the current trial from the previous report is split into its two parts: the participant's own response time and the time spent waiting for the other members. The group model is then simulated forward with the waiting or the social stopping terms removed.
+- **Waiting does go with more stopping.** In the group condition, more waiting per sample raises the odds of stopping (+0.15 [0.08, 0.22]) over and above the participant's own pace (+0.23 [0.15, 0.30]). The previous report could not show this, because the single pace of the trial mixed the two.
+- **The social effects are unchanged.** Stopping still increases with the number of decided peers (from +0.30 for one peer to +1.85 for four), and the agreement effect and the social parameters of sampling and of the consequential choice are the same as in the original model.
+- **Simulations: the social terms account for more of the gap than waiting does.** Participants drew 1.72 fewer samples per trial in the group condition than in the solo condition (6.96 against 8.68). Removing the social stopping terms raises the predicted number of samples by 1.93 [1.47, 2.37]. Removing the waiting within the current trial raises it by 0.52 [0.34, 0.72].
+- Removing waiting altogether raises it by 1.30 [0.75, 1.81], but 0.78 of this comes from the pace of the preceding trials, whose coefficient is uncertain (+0.12 [−0.02, 0.25]) and is applied about 3 SD outside the observed range. This figure is an upper bound, not an estimate.
+- With both removed the model predicts 10.47 samples, 1.79 more than solo participants actually drew. The two contributions therefore cannot both be taken at face value as shares of the gap.
+- Prediction improves slightly over the model with a single pace (ΔELPD = 12.9, SE 7.1) and clearly over the original (ΔELPD = 183.1, SE 20.9).
+
+## Analysis
+
+### Models
+
+The time up to the feedback for the current sample is the sum of two parts: the participant's own response times (from the previous feedback to the own key press) and the time spent waiting for the others (from the own key press to the feedback). The original models (`group_full`, `solo`) were refitted with these as separate stopping covariates (`group_pace_split_ndec`, `solo_pace_own`).
+
+| Covariate | Definition | Standardization |
+|---|---|---|
+| pace_own | Own pace in the current trial: the sum of the participant's own response times so far, divided by the number of samples drawn so far, on the log scale | 1 unit = 0.26 (log), a 1.30-fold slower pace |
+| pace_wait | Waiting in the current trial: the sum of the waiting times so far, divided by the number of samples drawn so far, as log(1 + s per sample). Group model only | 1 unit = 0.31; at the mean, from 0.93 to 1.63 s per sample |
+| pace_past | Pace of the preceding trials, as in the previous report | 1 unit = 0.16 (log), a 1.18-fold slower pace |
+| dec2, dec3, dec4 | 0/1 indicators that at least 2, at least 3, and 4 peers have decided (group model only) | none |
+
+(Technical notes:)
+
+- As before, each pace is centered on the mean of its own condition and divided by the SD of the group condition, so a coefficient refers to the same proportional change in both models.
+- Waiting enters as log(1 + x) because it can be zero. No waiting at all is 2.12 units below the group mean.
+- In the solo condition there is no waiting, so pace_own is the pace of the current trial of the previous report (r > 0.999). `solo_pace_own` is therefore the same model as `solo_pace` with a different unit (0.26 instead of 0.30 on the log scale), and its coefficient is smaller in that proportion (+0.37 against +0.43). It was fitted so that the solo coefficient is on the same scale as pace_own in the group model.
+- Both models ran without divergent transitions (largest R-hat 1.01, smallest effective sample size 912).
+
+Own pace and waiting on the stopping-eligible samples:
+
+| | Group | Solo |
+|---|---|---|
+| Own pace (geometric mean) | 1.36 s per sample | 1.13 s per sample |
+| Waiting (mean; median; 5th to 95th percentile) | 1.04; 0.79; 0.36 to 2.57 s per sample | none |
+| Correlation of pace_own with pace_wait | −0.14 | — |
+| Correlation of pace_wait with the pace of the current trial | +0.82 | — |
+| Correlation of pace_own with the pace of the current trial | +0.43 | 1.00 |
+| Correlation with the sample number: pace_own, pace_wait | +0.06, −0.29 | +0.34, — |
+| Correlation with the number of decided peers: pace_own, pace_wait | +0.03, −0.18 | — |
+
+- Group participants respond only a little more slowly themselves (1.36 against 1.13 s per sample). The trials are twice as slow mainly because of the waiting.
+- The pace of the current trial of the previous report mostly reflected waiting (r = 0.82), not the participant's own pace (r = 0.43).
+- Own pace and waiting are nearly uncorrelated, so their coefficients can be told apart.
+- Some waiting is unavoidable: the smallest value is 0.20 s per sample, because the feedback appears with a short lag after the last key press.
+
+### Counterfactual simulations
+
+The fitted group model was simulated forward for the real 33 groups, each playing its real sequence of 36 problems, with 200 posterior draws of the participant-level parameters (`analysis/13_lockstep_counterfactual_split.R`).
+
+| Scenario | Social stopping terms | Waiting in the current trial | Pace of the preceding trials |
+|---|---|---|---|
+| Model as fitted | as fitted | as generated | of the group |
+| No waiting in the current trial | as fitted | set to 0 | of the group |
+| No waiting at all | as fitted | set to 0 | the participant's own |
+| No social stopping terms | removed | as generated | of the group |
+| No social stopping terms, no waiting at all | removed | set to 0 | the participant's own |
+
+- "Social stopping terms" are social evidence strength, dec1 to dec4, and agreement. The social parameters of sampling and of the consequential choice are kept.
+- Time is generated within the simulation. Each member's response times are the observed ones for the samples the member actually drew, and are drawn from that member's response times in all trials for later samples. A sample lasts until the slowest member who is still sampling has responded, plus a lag drawn from the observed lags; the others wait for the difference.
+- In every scenario the members still move in lockstep, so the peers' choices are revealed at the same samples. Only what enters the stopping decision changes.
+
+## Results
+
+All values are posterior means and 95% credible intervals. Coefficients are population-level, on the logit scale, per one unit as defined above (1 SD for the predictors of the original models).
+
+### Group condition
+
+![Population-level stopping coefficients in the group condition (posterior mean and 95% credible interval). **A**: coefficients of the original model (`group_full`, open circles) and of the model with the added covariates (`group_pace_split_ndec`, filled circles). The sample number is shown separately because it is much larger than the others. **B**: increase in the log-odds of stopping by the number of decided peers. The dashed line shows the posterior mean of the original model, which has a single offset for one or more decided peers.](../output/figure/lockstep-split-stopping.svg){#fig-stopping width=100%}
+
+#### Added covariates
+
+| Covariate | Posterior mean | 95% CI | SD across participants |
+|---|---|---|---|
+| pace_own (own pace in the current trial) | +0.23 | [0.15, 0.30] | 0.19 [0.09, 0.28] |
+| pace_wait (waiting in the current trial) | +0.15 | [0.08, 0.22] | 0.13 [0.01, 0.23] |
+| pace_past (pace of the preceding trials) | +0.12 | [−0.02, 0.25] | 0.43 [0.28, 0.59] |
+| dec2 | +0.52 | [0.34, 0.70] | 0.16 [0.01, 0.40] |
+| dec3 | +0.35 | [0.10, 0.62] | 0.69 [0.43, 0.95] |
+| dec4 | +0.68 | [0.32, 1.02] | 0.48 [0.06, 0.88] |
+
+- **Own pace**: a participant who responds 1.30 times more slowly in the current trial has about 26% higher odds of stopping.
+- **Waiting**: one more unit of waiting (from 0.93 to 1.63 s per sample at the mean) raises the odds of stopping by about 16%. The effect is clearly positive and is separate from the participant's own pace.
+- The two coefficients do not differ clearly (own − waiting: +0.08 [−0.01, 0.17]).
+- **Pace of the preceding trials** and the dec2 to dec4 increments are the same as in the previous report (+0.12, +0.51, +0.35, +0.68).
+
+#### Stopping by number of decided peers
+
+| Decided peers | Posterior mean | 95% CI |
+|---|---|---|
+| 1 | +0.30 | [0.02, 0.59] |
+| 2 | +0.82 | [0.52, 1.13] |
+| 3 | +1.17 | [0.80, 1.56] |
+| 4 | +1.85 | [1.34, 2.37] |
+
+The offsets are the same as with a single pace (+0.31, +0.82, +1.17, +1.85). Going from average waiting to no waiting lowers the log-odds of stopping by 0.32 (2.12 units × 0.15), about the size of the offset for a single decided peer.
+
+#### Comparison with the original model
+
+| Coefficient | Meaning | group_full | group_pace_split_ndec |
+|---|---|---|---|
+| `beta_step` | Sample number | +3.82 [3.20, 4.44] | +3.62 [2.99, 4.26] |
+| `beta_trial` | Trial number | −0.11 [−0.29, 0.08] | −0.05 [−0.24, 0.15] |
+| `beta_outcome` | Size of the outcome just observed | +0.19 [0.11, 0.28] | +0.20 [0.11, 0.28] |
+| `beta_extremity` | Extremity of the outcome just observed | −0.07 [−0.14, −0.01] | −0.07 [−0.14, −0.00] |
+| `beta_both_seen` | Both outcomes of an option observed | +0.12 [0.01, 0.22] | +0.10 [−0.01, 0.21] |
+| `beta_strength` | Strength of own evidence | +0.33 [0.23, 0.43] | +0.35 [0.24, 0.45] |
+| `beta_social_strength` | How lopsided the peers' choices are | −0.01 [−0.07, 0.05] | +0.06 [−0.00, 0.12] |
+| dec1 (`beta_social_intercept`) | At least one peer has decided | +0.63 [0.38, 0.89] | +0.30 [0.02, 0.59] |
+| `beta_confirm` | Agreement between own evidence and peers' choices | +0.27 [0.19, 0.35] | +0.26 [0.18, 0.35] |
+
+As in the previous report, dec1 drops because the effect is split across dec2 to dec4, and the other coefficients hardly change.
+
+#### Social effects already in the original model
+
+| Stage | Coefficient | Meaning | group_full | group_pace_split_ndec |
+|---|---|---|---|---|
+| Stopping | `beta_confirm` | Agreement between own evidence and peers' choices | +0.27 [0.19, 0.35] | +0.26 [0.18, 0.35] |
+| Sampling | `gamma_social` | Sampling the option that more peers chose | −0.19 [−0.48, 0.10] | −0.19 [−0.48, 0.10] |
+| Consequential choice | `eta_intercept` | Baseline weight on peers' choices | +0.08 [−1.00, 1.12] | +0.08 [−1.00, 1.13] |
+| Consequential choice | `eta_strength` | Change in that weight with the strength of own evidence | −1.66 [−2.38, −1.02] | −1.65 [−2.42, −1.02] |
+| Consequential choice | `eta_social_strength` | Change in that weight with how lopsided the peers' choices are | −0.18 [−0.46, 0.10] | −0.18 [−0.46, 0.10] |
+| Consequential choice | `theta` | How decisively the peer majority is followed | +2.19 [1.05, 4.08] | +2.19 [1.00, 4.15] |
+
+### Solo condition
+
+| Covariate | Posterior mean | 95% CI | SD across participants |
+|---|---|---|---|
+| pace_own (own pace in the current trial) | +0.37 | [0.26, 0.49] | 0.42 [0.30, 0.56] |
+| pace_past (own pace in the preceding trials) | −0.27 | [−0.50, −0.04] | 0.67 [0.35, 1.02] |
+
+These are the results of `solo_pace` in the previous report in the new unit: responding 1.30 times more slowly raises the odds of stopping by about 45%. The other stopping coefficients are the same as in `solo_pace`.
+
+### Solo and group conditions compared
+
+![Population-level stopping coefficients shared by the solo model (`solo_pace_own`, grey) and the group model (`group_pace_split_ndec`, yellow): posterior mean and 95% credible interval. The sample number is shown separately because it is much larger than the others.](../output/figure/lockstep-split-solo-group.svg){#fig-solo-group width=100%}
+
+| Predictor | Solo | Group | Difference (group − solo) |
+|---|---|---|---|
+| Sample number | +3.20 [2.64, 3.77] | +3.62 [2.99, 4.26] | +0.42 [−0.42, 1.28] |
+| Trial number | +0.12 [0.03, 0.22] | −0.05 [−0.24, 0.15] | −0.17 [−0.39, 0.04] |
+| Outcome size | +0.21 [0.14, 0.28] | +0.20 [0.11, 0.28] | −0.02 [−0.13, 0.10] |
+| Outcome extremity | −0.18 [−0.24, −0.12] | −0.07 [−0.14, −0.00] | +0.11 [0.02, 0.20] |
+| Both outcomes seen | +0.04 [−0.05, 0.12] | +0.10 [−0.01, 0.21] | +0.06 [−0.07, 0.20] |
+| Own evidence strength | +0.46 [0.37, 0.54] | +0.35 [0.24, 0.45] | −0.11 [−0.24, 0.02] |
+| Own pace in the current trial | +0.37 [0.26, 0.49] | +0.23 [0.15, 0.30] | −0.15 [−0.28, −0.01] |
+| Pace of the preceding trials | −0.27 [−0.50, −0.04] | +0.12 [−0.02, 0.25] | +0.39 [0.12, 0.65] |
+
+The two models were fitted separately, so the differences were computed from independent posterior draws.
+
+- **Own pace** now measures the same thing in both conditions. Responding slowly goes with more stopping in both, somewhat less so in the group condition. In the previous report the group coefficient was half the solo one; part of that difference came from waiting being mixed into the group pace.
+- Waiting in the group condition has a smaller coefficient than own pace in the solo condition (solo own pace − group waiting: +0.22 [0.09, 0.36]). The two are on different scales, so this comparison is only rough.
+- The other differences are as in the previous report.
+
+### Model comparison (LOO)
+
+Group condition:
+
+| Model | Added covariates | ΔELPD | SE |
+|---|---|---|---|
+| group_pace_split_ndec | pace_own, pace_wait, pace_past, dec2–4 | 0 | — |
+| group_pace_ndec | pace_trial, pace_past, dec2–4 | −12.9 | 7.1 |
+| group_full | none | −183.1 | 20.9 |
+
+Solo condition:
+
+| Model | Added covariates | ΔELPD | SE |
+|---|---|---|---|
+| solo_pace | pace_trial, pace_past | 0 | — |
+| solo_pace_own | pace_own, pace_past | −5.4 | 5.9 |
+| solo | none | −51.7 | 14.0 |
+
+ΔELPD and SE are relative to the first row of each table.
+
+- **Group**: splitting the pace improves prediction slightly (about 1.8 SE), at the cost of one more covariate.
+- **Solo**: the two pace models are the same model in different units, so their difference (within 1 SE) shows how much the ELPD estimates themselves fluctuate.
+- In every model 2–3% of the trials have a Pareto k above 0.7, so the ELPD values are approximate.
+
+### Counterfactual simulations
+
+![Mean number of samples per trial predicted by the group model under the five scenarios (mean and 95% interval over 200 posterior draws). Dashed lines show the observed means of the group and solo conditions.](../output/figure/lockstep-split-counterfactual.svg){#fig-counterfactual width=75%}
+
+Observed mean number of samples: 6.96 in the group condition and 8.68 in the solo condition, a gap of 1.72.
+
+| Scenario | Mean number of samples | Change from the fitted model | Change as a share of the gap | First decider's number of samples |
+|---|---|---|---|---|
+| Model as fitted | 7.18 [7.05, 7.31] | — | — | 3.77 [3.67, 3.86] |
+| No waiting in the current trial | 7.70 [7.49, 7.96] | +0.52 [0.34, 0.72] | 0.30 [0.20, 0.42] | 3.97 [3.84, 4.11] |
+| No waiting at all | 8.48 [7.88, 9.00] | +1.30 [0.75, 1.81] | 0.75 [0.44, 1.05] | 3.99 [3.70, 4.26] |
+| No social stopping terms | 9.11 [8.65, 9.58] | +1.93 [1.47, 2.37] | 1.12 [0.85, 1.38] | 3.78 [3.65, 3.90] |
+| No social stopping terms, no waiting at all | 10.47 [9.65, 11.24] | +3.29 [2.50, 4.05] | 1.91 [1.45, 2.35] | 3.98 [3.73, 4.25] |
+
+Changes are computed within posterior draws. The share of the gap is the change divided by 1.72.
+
+- **Fit.** The fitted model predicts slightly more samples than observed (7.18 against 6.96), and reproduces the first decider (3.77 against 3.82) and the spread across participants (median of the participants' means 6.38 against 6.33; 10th and 90th percentiles 2.79 and 12.87 against 2.59 and 12.38). The generated times are close to the observed ones (own time 1.42 against 1.42 s per sample, waiting 0.94 against 1.03).
+- **Social stopping terms.** Removing them adds 1.93 samples, slightly more than the whole gap.
+- **Waiting in the current trial.** Removing it adds 0.52 samples, about a third of the gap and about a quarter of what the social terms add (social − waiting: 1.41 [0.96, 1.92]).
+- **Waiting altogether.** Also replacing the pace of the preceding trials by the participant's own adds another 0.78 [0.25, 1.24], for 1.30 in total. The social terms still add more (social − waiting: 0.64 [0.05, 1.33]).
+- **First decider.** Removing the waiting raises the first decider's number of samples by about 0.2. Removing the social terms leaves it unchanged, as it must, because no peer has decided before the first decider stops.
+- The two contributions add up (both removed: 3.29; sum of the separate changes: 3.23).
+
+#### How far these numbers can be trusted
+
+- **The no-waiting scenarios extrapolate.** No waiting is 2.12 units below the mean of pace_wait, and the smallest observed value is 1.53 units below. For the pace of the preceding trials the extrapolation is much larger: a participant's own pace is about 3.2 units below the mean pace of the group condition.
+- **The 0.78 samples from the pace of the preceding trials rest on a weak coefficient.** Its interval includes zero (+0.12 [−0.02, 0.25]), participants differ considerably in it (SD 0.43), and in the solo condition the corresponding coefficient is negative. "No waiting at all" is therefore better read as an upper bound, and "no waiting in the current trial" as the better-supported estimate.
+- **The coefficients are treated as causal.** The waiting coefficient was estimated from variation in waiting within the group condition, which is not randomized: it depends on who is in the group and on how far the trial has progressed.
+- **The contributions exceed the gap.** With both removed, the model predicts 1.79 [0.97, 2.56] more samples than solo participants drew. A group model stripped of social terms and waiting is not the solo model: its other stopping coefficients differ (for example outcome extremity and own evidence strength), and the participants are different people. The shares of the gap are thus not shares of a common total, and only their relative sizes should be interpreted.
+- The scenarios keep the lockstep procedure, so they do not show what would happen if members sampled at their own speed and saw the peers' choices at different moments.
+
+#### Comparison with the simulations from the single-pace model
+
+The same simulations were run earlier from `group_pace_ndec`, with the trials set to the pace of the solo condition (`analysis/12_lockstep_counterfactual.R`; not reported before).
+
+| | Single pace (`group_pace_ndec`) | Split pace (`group_pace_split_ndec`) |
+|---|---|---|
+| Model as fitted | 7.10 [6.97, 7.23] | 7.18 [7.05, 7.31] |
+| Change without the social stopping terms | +1.94 [1.46, 2.47] | +1.93 [1.47, 2.37] |
+| Change with the time cost removed | +2.00 [1.19, 2.97] (solo pace) | +1.30 [0.75, 1.81] (no waiting at all) |
+| Change with both removed | +3.99 [3.02, 5.02] | +3.29 [2.50, 4.05] |
+
+- The contribution of the social terms is the same in both.
+- The contribution of time is smaller and more precise with the split pace. With a single pace, setting the trials to the solo pace also removed the part of the pace that is the participant's own response time, and the extrapolation was larger.
+
+## Conclusions
+
+- Waiting for the other members does make participants somewhat more likely to stop. The previous report's conclusion that a slow trial is "not specific to waiting for peers" needs this qualification: once the participant's own pace is separated out, waiting has its own, smaller effect.
+- This does not replace the social effects. They are unchanged with waiting controlled for, and in the simulations they account for a larger part of the gap between the conditions than waiting does, whichever no-waiting scenario is used.
+- How much of the gap waiting accounts for is uncertain: about a third if only the waiting within the trial is counted, and up to three quarters if the slower pace of the preceding trials is also attributed to waiting.

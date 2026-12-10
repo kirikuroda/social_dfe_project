@@ -1,0 +1,223 @@
+---
+title: "Robustness of the stopping results: controlling for the pace of samples and trials"
+author: "Kiri Kuroda"
+date: 2026-12-09
+format:
+  html:
+    toc: true
+    highlight-style: github
+    embed-resources: true
+    include-in-header:
+      text: |
+        <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+        <style>body { font-family: 'Roboto', sans-serif; }</style>
+execute:
+  eval: false
+---
+
+## Summary
+
+- The waiting-time and elapsed-time covariates of that analysis are replaced by two measures of pace (seconds per sample): the pace of the current trial and the pace of the preceding trials. Unlike elapsed time, neither is tied to the sample number.
+- **Group condition.** Participants are somewhat more likely to stop when the current trial is slow (+0.20 [0.13, 0.27]). The pace of the preceding trials has a smaller positive coefficient whose interval includes zero (+0.12 [−0.02, 0.26]).
+- **Solo condition.** The same slowing of the current trial goes with *more* stopping than in the group condition (+0.43 [0.30, 0.57]), although nobody has to wait for anyone. Slower preceding trials go with *less* stopping (−0.27 [−0.49, −0.04]).
+- The effect of a slow trial is therefore not specific to waiting for peers, and it is not larger in groups. It does not account for the social effects on stopping.
+- Social effects: Stopping increases monotonically with the number of decided peers (from +0.31 for one peer to +1.85 for four), and the agreement (confirmation) effect and the social parameters of sampling and of the consequential choice are unchanged from the original model.
+- Prediction improves clearly over the original in both conditions (group: ΔELPD = 170.3, SE 20.1; solo: ΔELPD = 51.7, SE 14.0).
+- Descriptive checks point the same way. The first-deciding member of a real group does not stop earlier than the first decider of a nominal group, and slower groups do not draw fewer samples (r = −0.02 [−0.36, 0.33]).
+
+## Analysis
+
+The original models (`group_full`, `solo`) were refitted with the following stopping covariates.
+
+| Covariate | Definition | Standardization |
+|---|---|---|
+| pace_trial | Pace of the current trial so far: the time from the start of the trial to the feedback for the current sample, divided by the number of samples drawn so far, on the log scale | 1 unit = 0.30 (log), a 1.35-fold slower pace |
+| pace_past | Pace of the preceding trials. For each trial the pace is the time until every member has drawn their last sample, divided by the number of samples of the trial (the largest number drawn by a member); these are averaged over all preceding trials and the log is taken. The first trial is set to the mean | 1 unit = 0.16 (log), a 1.18-fold slower pace |
+| dec2, dec3, dec4 | 0/1 indicators that at least 2, at least 3, and 4 peers have decided (group model only) | none |
+
+(Technical notes:)
+- In the solo condition both paces are the participant's own: there is no waiting, so they reflect only how fast the participant responds.
+- Each pace is centered on the mean of its own condition and divided by the SD of the group condition. A coefficient therefore refers to the same proportional change in pace in both models. The paces vary less in the solo condition (SD 0.18 and 0.11 on the log scale), so one unit is a larger change relative to the solo spread.
+- The effect of at least one peer having decided is called dec1 below. It is already part of the original model (`beta_social_intercept` in the Stan code). dec2 to dec4 are increments on top of it.
+
+Pace on the stopping-eligible samples:
+
+| | Group | Solo |
+|---|---|---|
+| Pace of the current trial (geometric mean) | 2.33 s per sample | 1.14 s per sample |
+| Pace of the preceding trials (geometric mean) | 2.29 s per sample | 1.20 s per sample |
+| Correlation of pace_trial with the sample number | −0.25 | +0.34 |
+| Correlation of pace_past with the sample number | −0.15 | +0.19 |
+| Correlation of pace_trial with pace_past | +0.43 | +0.57 |
+
+Trials are about twice as slow in the group condition. Neither pace is strongly correlated with the sample number, in contrast to elapsed time in the previous report (r = 0.90 in the group condition and 0.98 in the solo condition). In the group condition the pace of the current trial is also only weakly related to the number of decided peers (r = −0.17).
+
+## Results
+
+All values are posterior means and 95% credible intervals of the population-level coefficients, on the logit scale. Coefficients of continuous predictors are per one unit as defined above (1 SD for the predictors of the original models).
+
+### Group condition
+
+![Population-level stopping coefficients in the group condition (posterior mean and 95% credible interval). **A**: coefficients of the original model (`group_full`, open circles) and of the model with the added covariates (`group_pace_ndec`, filled circles). The sample number is shown separately because it is much larger than the others. **B**: increase in the log-odds of stopping by the number of decided peers. The dashed line shows the posterior mean of the original model, which has a single offset for one or more decided peers.](../output/figure/lockstep-pace-stopping.svg){#fig-stopping width=100%}
+
+#### Added covariates
+
+| Covariate | Posterior mean | 95% CI | SD across participants |
+|---|---|---|---|
+| pace_trial (pace of the current trial) | +0.20 | [0.13, 0.27] | 0.18 [0.04, 0.28] |
+| pace_past (pace of the preceding trials) | +0.12 | [−0.02, 0.26] | 0.44 [0.29, 0.59] |
+| dec2 | +0.51 | [0.32, 0.70] | 0.16 [0.01, 0.40] |
+| dec3 | +0.35 | [0.11, 0.61] | 0.69 [0.42, 0.95] |
+| dec4 | +0.68 | [0.34, 1.03] | 0.47 [0.05, 0.88] |
+
+- **Pace of the current trial**: a trial that is 1.35 times slower raises the odds of stopping by about 22%. The effect is clearly positive but smaller than that of a second decided peer.
+- **Pace of the preceding trials**: trials that were 1.18 times slower raise the odds of stopping by about 13%, with an interval that includes zero. Participants differ considerably in this effect.
+- The dec2 to dec4 increments are almost identical to those of the waiting-time model in the previous report (+0.49, +0.35, +0.68).
+
+#### Stopping by number of decided peers
+
+The table gives the increase in the log-odds of stopping for each number of decided peers, obtained by adding dec1 to dec4.
+
+| Decided peers | Posterior mean | 95% CI |
+|---|---|---|
+| 1 | +0.31 | [0.03, 0.60] |
+| 2 | +0.82 | [0.53, 1.12] |
+| 3 | +1.17 | [0.79, 1.56] |
+| 4 | +1.85 | [1.35, 2.36] |
+
+With pace controlled for, stopping increases monotonically with the number of decided peers. All four offsets are slightly larger than with waiting and elapsed time controlled for (+0.23, +0.72, +1.07, +1.75), and the interval for a single decided peer now excludes zero.
+
+#### Comparison with the original model
+
+| Coefficient | Meaning | group_full | group_pace_ndec |
+|---|---|---|---|
+| `beta_step` | Sample number | +3.82 [3.20, 4.44] | +3.65 [3.02, 4.29] |
+| `beta_trial` | Trial number | −0.11 [−0.29, 0.08] | −0.05 [−0.24, 0.14] |
+| `beta_outcome` | Size of the outcome just observed | +0.19 [0.11, 0.28] | +0.20 [0.11, 0.29] |
+| `beta_extremity` | Extremity of the outcome just observed | −0.07 [−0.14, −0.01] | −0.08 [−0.14, −0.01] |
+| `beta_both_seen` | Both outcomes of an option observed | +0.12 [0.01, 0.22] | +0.10 [−0.01, 0.21] |
+| `beta_strength` | Strength of own evidence | +0.33 [0.23, 0.43] | +0.34 [0.24, 0.44] |
+| `beta_social_strength` | How lopsided the peers' choices are | −0.01 [−0.07, 0.05] | +0.06 [−0.01, 0.12] |
+| dec1 (`beta_social_intercept`) | At least one peer has decided | +0.63 [0.38, 0.89] | +0.31 [0.03, 0.60] |
+| `beta_confirm` | Agreement between own evidence and peers' choices | +0.27 [0.19, 0.35] | +0.27 [0.19, 0.35] |
+
+- **Sample number**: the coefficient hardly changes. In the previous report it dropped to +2.68 because elapsed time, which is highly correlated with it, took over part of the effect. The paces do not compete with the sample number in this way.
+- **dec1**: it drops from 0.63 to 0.31 because the effect is now split across dec2 to dec4.
+- The remaining coefficients are almost the same with and without the covariates.
+
+#### Social effects already in the original model
+
+The added covariates enter only the stopping stage, but all stages are estimated jointly, so they could in principle change the social parameters elsewhere in the model. They do not.
+
+| Stage | Coefficient | Meaning | group_full | group_pace_ndec |
+|---|---|---|---|---|
+| Stopping | `beta_confirm` | Agreement between own evidence and peers' choices | +0.27 [0.19, 0.35] | +0.27 [0.19, 0.35] |
+| Sampling | `gamma_social` | Sampling the option that more peers chose | −0.19 [−0.48, 0.10] | −0.20 [−0.48, 0.10] |
+| Consequential choice | `eta_intercept` | Baseline weight on peers' choices | +0.08 [−1.00, 1.12] | +0.08 [−1.00, 1.12] |
+| Consequential choice | `eta_strength` | Change in that weight with the strength of own evidence | −1.66 [−2.38, −1.02] | −1.66 [−2.43, −1.02] |
+| Consequential choice | `eta_social_strength` | Change in that weight with how lopsided the peers' choices are | −0.18 [−0.46, 0.10] | −0.18 [−0.46, 0.10] |
+| Consequential choice | `theta` | How decisively the peer majority is followed | +2.19 [1.05, 4.08] | +2.20 [1.01, 4.14] |
+
+### Solo condition
+
+| Covariate | Posterior mean | 95% CI | SD across participants |
+|---|---|---|---|
+| pace_trial (own pace in the current trial) | +0.43 | [0.30, 0.57] | 0.49 [0.34, 0.64] |
+| pace_past (own pace in the preceding trials) | −0.27 | [−0.49, −0.04] | 0.67 [0.35, 1.02] |
+
+- **Pace of the current trial**: a trial in which the participant responds 1.35 times more slowly raises the odds of stopping by about 54%.
+- **Pace of the preceding trials**: preceding trials that were 1.18 times slower lower the odds of stopping by about 24%. This covariate is centered within the condition, not within participants, so the coefficient also reflects differences between participants: those who respond slowly in general draw more samples.
+- Participants differ considerably in both effects.
+- The other stopping coefficients hardly change from `solo`. The sample number goes from +3.33 [2.78, 3.90] to +3.20 [2.64, 3.76].
+
+In the previous report neither elapsed time nor the pace of the preceding trial (measured over the first two samples only) affected stopping in the solo condition. The pace of the whole current trial does.
+
+### Solo and group conditions compared
+
+The six stopping predictors of the original models and the two paces enter both `solo_pace` and `group_pace_ndec`, on the same scales. The group model also contains the social predictors, so its coefficients hold those constant.
+
+![Population-level stopping coefficients shared by the solo model (`solo_pace`, grey) and the group model (`group_pace_ndec`, yellow): posterior mean and 95% credible interval. The sample number is shown separately because it is much larger than the others.](../output/figure/lockstep-pace-solo-group.svg){#fig-solo-group width=100%}
+
+| Predictor | Solo | Group | Difference (group − solo) |
+|---|---|---|---|
+| Sample number | +3.20 [2.64, 3.76] | +3.65 [3.02, 4.29] | +0.45 [−0.37, 1.30] |
+| Trial number | +0.12 [0.03, 0.22] | −0.05 [−0.24, 0.14] | −0.18 [−0.39, 0.04] |
+| Outcome size | +0.21 [0.14, 0.28] | +0.20 [0.11, 0.29] | −0.01 [−0.13, 0.10] |
+| Outcome extremity | −0.18 [−0.24, −0.13] | −0.08 [−0.14, −0.01] | +0.11 [0.02, 0.20] |
+| Both outcomes seen | +0.04 [−0.05, 0.12] | +0.10 [−0.01, 0.21] | +0.06 [−0.07, 0.20] |
+| Own evidence strength | +0.46 [0.37, 0.54] | +0.34 [0.24, 0.44] | −0.12 [−0.25, 0.01] |
+| Pace of the current trial | +0.43 [0.30, 0.57] | +0.20 [0.13, 0.27] | −0.23 [−0.39, −0.08] |
+| Pace of the preceding trials | −0.27 [−0.49, −0.04] | +0.12 [−0.02, 0.26] | +0.39 [0.12, 0.66] |
+
+The two models were fitted separately, so the differences were computed from independent posterior draws.
+
+- **Pace of the current trial** increases stopping in both conditions, and about twice as much in the solo condition. If waiting for peers made participants stop, the effect should be larger in the group condition, where a slow trial means waiting. It is smaller.
+- **Pace of the preceding trials** differs in sign: negative in the solo condition and weakly positive in the group condition. In the solo condition the pace is the participant's own response speed; in the group condition it is set by the slowest member and is shared by the whole group, so the two covariates do not measure the same thing.
+- **Outcome extremity** reduces stopping less in the group condition, as in the previous report.
+- The sample number no longer differs between the conditions. In the previous report the difference in elapsed time (+1.00 [0.37, 1.61]) was the clearest one; it came with the collinearity of elapsed time and the sample number, which the paces avoid.
+
+### Model comparison (LOO)
+
+Group condition:
+
+| Model | Added covariates | ΔELPD | SE |
+|---|---|---|---|
+| group_time_ndec_last_pace | wait, wait_last, elapsed, pace_prev, dec2–4 | 0 | — |
+| group_time_ndec_last | wait, wait_last, elapsed, dec2–4 | −7.7 | 5.6 |
+| group_pace_ndec | pace_trial, pace_past, dec2–4 | −12.5 | 10.9 |
+| group_time_ndec | wait, elapsed, dec2–4 | −17.0 | 6.7 |
+| group_full | none | −182.8 | 21.5 |
+
+Solo condition:
+
+| Model | Added covariates | ΔELPD | SE |
+|---|---|---|---|
+| solo_pace | pace_trial, pace_past | 0 | — |
+| solo_time | elapsed | −41.4 | 13.5 |
+| solo_time_pace | elapsed, pace_prev | −42.7 | 13.6 |
+| solo | none | −51.7 | 14.0 |
+
+ΔELPD and SE are relative to the first row of each table.
+
+- **Group**: `group_pace_ndec` predicts clearly better than the original (ΔELPD = 170.3, SE 20.1 in the direct comparison). With two time covariates instead of four it is about 1.1 SE below the largest waiting-time model, which is not a clear difference.
+- **Solo**: `solo_pace` is clearly the best model. Elapsed time added little to the original, whereas the two paces add 51.7 (SE 14.0).
+- In every model 2–3% of the trials have a Pareto k above 0.7, so the ELPD values are approximate. The proportion is similar across the models that are compared.
+
+## Descriptive checks
+
+Both checks ask whether slower trials, rather than social information, make participants in groups stop earlier. They are descriptive and do not rely on the models (`analysis/10_lockstep_descriptive.R`). The first is repeated from the previous report; the second now measures pace over all samples of a trial instead of the first two.
+
+### Samples drawn by the first-deciding member: real and nominal groups
+
+Until the first member of a group decides, nobody has seen a peer's choice, but everyone has already been slowed down by waiting for the others. If slower trials made participants stop, the first decider in a real group should stop earlier than the first decider in a nominal group, that is, a group assembled from solo participants.
+
+Nominal groups were formed by drawing solo participants at random into groups of the same sizes as the real groups (17 groups of four, 16 of five) and taking, for each problem, the smallest number of samples in the group. This was repeated 5,000 times.
+
+| | Mean number of samples of the first decider | 95% interval |
+|---|---|---|
+| Real groups (33 groups) | 3.82 | [3.29, 4.38] |
+| Nominal groups | 3.33 | [3.06, 3.64] |
+| Difference (real − nominal) | +0.49 | [−0.11, 1.13] |
+
+The interval for real groups is a bootstrap over groups, and the one for nominal groups is the range over the random groupings.
+
+- First deciders in real groups do not stop earlier than in nominal groups. If anything they draw slightly more samples, although the interval of the difference includes zero.
+- This holds even though trials are much slower in groups: the first two samples take 2.85 s per sample in the group condition and 0.97 s in the solo condition.
+- Real groups differ considerably. The first decider draws 4.86 samples on average in groups of four and 2.71 in groups of five, which is why the interval is wide.
+- In 27% of the trials of real groups, more than one member decided first.
+
+### Do slower groups stop earlier?
+
+The pace of a group was measured over all samples of a trial: the duration of each sample was divided by the mean duration of that sample number over all groups, and these ratios were averaged over the samples of the trial (1 = average pace). Matching on the sample number is needed because later samples are faster in the group condition (3.33 s for the first sample, 1.66 s from the 16th on), so the raw time per sample is shorter in trials with more samples by construction.
+
+| Comparison | Estimate | 95% CI |
+|---|---|---|
+| Between groups: correlation of pace with the mean number of samples (33 groups) | r = −0.02 | [−0.36, 0.33] |
+| Between groups: correlation of pace with the first decider's number of samples | r = −0.05 | [−0.39, 0.30] |
+| Within participants: change in log number of samples per 10% slower preceding trial | −0.010 | [−0.018, −0.002] |
+| Within participants: the same for the mean pace of all preceding trials | −0.028 | [−0.063, 0.007] |
+
+The within-participant estimates control for the trial number.
+
+- Slower groups do not draw fewer samples.
+- Within participants, a preceding trial that was 10% slower goes with about 1% fewer samples in the next one. This is small next to the gap between conditions (about 20% fewer samples in the group condition).
