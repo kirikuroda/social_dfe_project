@@ -609,6 +609,41 @@ simulate_benchmark <- function(
 # |u_t|) and social_scale (length 2: |s_t|, align) must be the SAME unit-SD
 # constants used when fitting group_full.stan; load them from
 # output/fit/group_scales.rds.
+#
+# EXTRA STOPPING COVARIATES (optional; group_full_extra.stan with the variant
+# group_pace_ndec of 08_lockstep.R). All default to "off", which reproduces
+# group_full.stan exactly.
+#     + beta_pace_trial * pace_trial_t  + beta_pace_past * pace_past
+#     + beta_dec2 * [n_decided >= 2] + beta_dec3 * [>= 3] + beta_dec4 * [>= 4]
+#   step_duration     seconds taken by each step of the trial (length
+#                     max_samples), shared by the members because the feedback
+#                     is simultaneous. pace_trial_t = log(time elapsed up to
+#                     the feedback for sample t / t), standardized with
+#                     pace_trial_scale (center, scale). NULL = no pace_trial
+#                     term.
+#   pace_past         standardized pace of the preceding trials, constant
+#                     within the trial (the caller tracks it across trials).
+#   n_decided is the number of peers whose choices are displayed at step t
+#   (the social counts of the stopping stage).
+# step_duration and pace_past describe one trial, so use n_trials = 1 with them.
+#
+# PACE SPLIT INTO OWN RESPONSE TIME AND WAITING TIME (optional; variant
+# group_pace_split_ndec). Time is generated within the trial:
+#     + beta_pace_own * pace_own_t + beta_pace_wait * pace_wait_t
+#   own_rt        seconds each member takes to respond at each step (matrix,
+#                 group_size x max_samples). NULL = no such terms.
+#   feedback_lag  list of four numeric vectors: observed lags (s) between the
+#                 last key press and the feedback when 0, 1, 2, and 3 or more
+#                 members are making their consequential choice during the
+#                 step. One lag is drawn per step.
+#   A step lasts until the slowest member who is still sampling has responded,
+#   plus the lag; the others wait for the difference. pace_own_t is
+#   log(own time so far / t) and pace_wait_t is log1p(waiting time so far / t),
+#   standardized with pace_own_scale and pace_wait_scale (center, scale).
+#   waiting = FALSE sets the waiting time to zero.
+#   pace_past may then be a vector (one value per member). The output columns
+#   `own_time` and `elapsed` give each member's own time and the time elapsed
+#   up to the feedback for their last sample (NA without own_rt).
 # =============================================================================
 simulate_group_full <- function(
   group_size = 5,
@@ -622,6 +657,17 @@ simulate_group_full <- function(
   gamma_switch = 0, gamma_social = 0,
   tau_mean = 1, eta_intercept = 0, eta_strength = 0, eta_social_strength = 0,
   theta = 0,
+  beta_pace_trial = 0, beta_pace_past = 0,
+  beta_dec2 = 0, beta_dec3 = 0, beta_dec4 = 0,
+  step_duration = NULL,
+  pace_trial_scale = c(center = 0, scale = 1),
+  pace_past = 0,
+  beta_pace_own = 0, beta_pace_wait = 0,
+  own_rt = NULL,
+  feedback_lag = list(0, 0, 0, 0),
+  waiting = TRUE,
+  pace_own_scale = c(center = 0, scale = 1),
+  pace_wait_scale = c(center = 0, scale = 1),
   beta_scale = rep(1, 6),
   social_scale = rep(1, 2),
   t_offset = 0,
@@ -688,6 +734,31 @@ simulate_group_full <- function(
   )
   the_v  <- coerce_param_vec(theta,               group_size, "theta")
 
+  # Extra stopping covariates (pace and number of decided peers)
+  b_ptr  <- coerce_param_vec(beta_pace_trial, group_size, "beta_pace_trial")
+  b_ppa  <- coerce_param_vec(beta_pace_past,  group_size, "beta_pace_past")
+  b_dec2 <- coerce_param_vec(beta_dec2,       group_size, "beta_dec2")
+  b_dec3 <- coerce_param_vec(beta_dec3,       group_size, "beta_dec3")
+  b_dec4 <- coerce_param_vec(beta_dec4,       group_size, "beta_dec4")
+  if (is.null(step_duration)) {
+    pace_trial_z <- rep(0, max_samples)
+  } else {
+    if (length(step_duration) != max_samples)
+      stop("step_duration must have length max_samples.")
+    pace_trial_z <- (log(cumsum(step_duration) / seq_len(max_samples)) -
+      pace_trial_scale[[1]]) / pace_trial_scale[[2]]
+  }
+  b_pow  <- coerce_param_vec(beta_pace_own,  group_size, "beta_pace_own")
+  b_pwa  <- coerce_param_vec(beta_pace_wait, group_size, "beta_pace_wait")
+  pace_past_v <- coerce_param_vec(pace_past, group_size, "pace_past")
+  timed <- !is.null(own_rt)
+  if (timed) {
+    if (!identical(dim(own_rt), c(as.integer(group_size), as.integer(max_samples))))
+      stop("own_rt must be a group_size x max_samples matrix.")
+    if (length(feedback_lag) != 4L)
+      stop("feedback_lag must be a list of four numeric vectors.")
+  }
+
   # Records the realized (raw) sampled outcome per (member, step) for the
   # current trial, parallel to sampled_options_mat. Exported as
   # outcome_sequence for parameter recovery; only steps 1..stop_step are ever
@@ -739,7 +810,34 @@ simulate_group_full <- function(
     social_A_lag <- 0L
     social_B_lag <- 0L
 
+    # Time (only with own_rt)
+    own_cum      <- numeric(group_size)
+    wait_cum     <- numeric(group_size)
+    elapsed      <- 0
+    n_choosing   <- 0L             # members who stopped at the preceding step
+    pace_own_z   <- numeric(group_size)
+    pace_wait_z  <- numeric(group_size)
+    own_time_vec <- rep(NA_real_, group_size)
+    elapsed_vec  <- rep(NA_real_, group_size)
+
     for (t in seq_len(max_samples)) {
+      if (timed) {
+        active <- !stopped
+        lags   <- feedback_lag[[min(n_choosing, 3L) + 1L]]
+        lag    <- if (length(lags) == 1L) lags else
+          lags[sample.int(length(lags), 1L)]
+        duration <- max(own_rt[active, t]) + lag
+        elapsed  <- elapsed + duration
+        own_cum[active] <- own_cum[active] + own_rt[active, t]
+        if (waiting) {
+          wait_cum[active] <- wait_cum[active] + duration - own_rt[active, t]
+        }
+        pace_own_z  <- (log(own_cum / t) - pace_own_scale[[1]]) /
+          pace_own_scale[[2]]
+        pace_wait_z <- (log1p(wait_cum / t) - pace_wait_scale[[1]]) /
+          pace_wait_scale[[2]]
+      }
+
       # Choices of members who stopped at step t - 1 or earlier. They are
       # displayed with the outcome of sample t, so they inform the stopping and
       # choice decisions of step t; choices made this step are not visible
@@ -909,6 +1007,15 @@ simulate_group_full <- function(
             b_ext[s]  * (abs(outcome_z)             / bs[4]) +
             b_both[s] * (as.numeric(both_seen_either) / bs[5]) +
             b_str[s]  * (abs(u_t)                   / bs[6])
+          n_decided <- social_A_for_stop + social_B_for_stop
+          logit_stop <- logit_stop +
+            b_ptr[s]  * pace_trial_z[t] +
+            b_ppa[s]  * pace_past_v[s] +
+            b_pow[s]  * pace_own_z[s] +
+            b_pwa[s]  * pace_wait_z[s] +
+            b_dec2[s] * (n_decided >= 2L) +
+            b_dec3[s] * (n_decided >= 3L) +
+            b_dec4[s] * (n_decided >= 4L)
           if (social_A_for_stop > 0L || social_B_for_stop > 0L) {
             social_lo_t <- log((social_B_for_stop + 0.1) /
               (social_A_for_stop + 0.1))
@@ -955,6 +1062,10 @@ simulate_group_full <- function(
 
           stopped[s]       <- TRUE
           stop_step_vec[s] <- t
+          if (timed) {
+            own_time_vec[s] <- own_cum[s]
+            elapsed_vec[s]  <- elapsed
+          }
           delta_t_stop[s]  <- delta_t
           p_asocial_vec[s] <- stats::plogis(asocial)
           pi_copy_vec[s]   <- pi_t
@@ -976,6 +1087,7 @@ simulate_group_full <- function(
       social_B_lag   <- social_B_at_t
       social_A_count <- social_A_count + new_social_A
       social_B_count <- social_B_count + new_social_B
+      n_choosing     <- new_social_A + new_social_B
       if (all(stopped)) break
     }  # end step loop
 
@@ -1006,7 +1118,9 @@ simulate_group_full <- function(
           ifelse(opts == 0L, "A", "B"),
           collapse = ","
         ),
-        outcome_sequence   = paste(outs, collapse = ",")
+        outcome_sequence   = paste(outs, collapse = ","),
+        own_time           = own_time_vec[s],
+        elapsed            = elapsed_vec[s]
       )
     }
   }
@@ -1034,6 +1148,8 @@ simulate_group_full <- function(
     sampling_sequence = vapply(
       results, `[[`, character(1L), "sampling_sequence"
     ),
-    outcome_sequence = vapply(results, `[[`, character(1L), "outcome_sequence")
+    outcome_sequence = vapply(results, `[[`, character(1L), "outcome_sequence"),
+    own_time           = vapply(results, `[[`, numeric(1L),   "own_time"),
+    elapsed            = vapply(results, `[[`, numeric(1L),   "elapsed")
   )
 }

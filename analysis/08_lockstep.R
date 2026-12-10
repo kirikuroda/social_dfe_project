@@ -18,10 +18,33 @@
 #            member can stop before the second sample, so this measures how
 #            slowly the group moves independently of how many samples were
 #            drawn. It is constant within a round; the first round, which has
-#            no preceding round, is set to the mean.
+#            no preceding round, is set to the mean. In the solo condition it
+#            is the participant's own pace in the preceding round.
+#   pace_trial  pace of the current round so far (log s per sample): the time
+#            from the start of the round to the feedback for the current
+#            sample, divided by the number of samples drawn so far. Unlike
+#            `elapsed` it is not tied to the step number.
+#   pace_past  pace of the preceding rounds (log s per sample). For each round
+#            the pace is the time until every member has drawn their last
+#            sample, divided by the number of steps of that round (the largest
+#            number of samples drawn by a member); these are averaged over all
+#            preceding rounds. Dividing by the number of steps keeps it from
+#            reflecting how many samples were drawn. The first round is set to
+#            the mean. In the solo condition both paces are the participant's
+#            own.
+#   pace_own, pace_wait  the pace of the current round split into its two parts
+#            (s per sample; pace_own as log, pace_wait as log1p because it can
+#            be zero). The time up to the feedback for the current
+#            sample is the sum of the participant's own response times (from
+#            the previous feedback to the own key press) and of the time spent
+#            waiting for the others (from the own key press to the feedback).
+#            pace_own is the first sum divided by the number of samples drawn
+#            so far, pace_wait the second. In the solo condition there is no
+#            waiting, so pace_own equals pace_trial and pace_wait is not used.
 #   dec2-4  indicators that at least 2, 3, 4 peers have decided. Together with
-#            beta_social_intercept (at least 1 peer) they give one stopping
-#            offset per number of decided peers.
+#            dec1 (at least 1 peer; the parameter beta_social_intercept of the
+#            Stan models) they give one stopping offset per number of decided
+#            peers.
 #
 # All covariates describe what the participant has experienced when deciding
 # whether to stop after sample t, i.e. up to the feedback for sample t.
@@ -47,7 +70,15 @@ variants <- list(
   group_time_ndec_last = c("wait", "wait_last", "elapsed", "dec2", "dec3", "dec4"),
   group_time_ndec_last_pace = c("wait", "wait_last", "elapsed", "pace_prev",
     "dec2", "dec3", "dec4"),
-  solo_time       = c("elapsed")
+  # Reduced set: the two paces and the number of decided peers
+  group_pace_ndec = c("pace_trial", "pace_past", "dec2", "dec3", "dec4"),
+  solo_time       = c("elapsed"),
+  solo_time_pace  = c("elapsed", "pace_prev"),
+  solo_pace       = c("pace_trial", "pace_past"),
+  # Pace of the current round split into own response time and waiting time
+  group_pace_split_ndec = c("pace_own", "pace_wait", "pace_past",
+    "dec2", "dec3", "dec4"),
+  solo_pace_own   = c("pace_own", "pace_past")
 )
 
 # Models to fit: any of the names in `variants`. Remove the ones you do not
@@ -55,10 +86,15 @@ variants <- list(
 variants_to_fit <- c(
   # "group_time",
   # "group_ndec",
-  "group_time_ndec",
-  "group_time_ndec_last",
-  "group_time_ndec_last_pace",
-  "solo_time"
+  # "group_time_ndec",
+  # "group_time_ndec_last",
+  # "group_time_ndec_last_pace",
+  # "solo_time",
+  # "solo_time_pace",
+  # "group_pace_ndec",
+  # "solo_pace",
+  "group_pace_split_ndec",
+  "solo_pace_own"
 )
 stopifnot(all(variants_to_fit %in% names(variants)))
 
@@ -85,10 +121,22 @@ df_timing <- df_trials |>
     sample_id = row_number(),
     wait_last = log1p((feedback - press) / 1000),
     wait      = cumsum(feedback - press) / 1000,
-    elapsed   = feedback / 1000
+    elapsed   = feedback / 1000,
+    pace_trial = log(elapsed / sample_id),
+    # Own response time: from the previous feedback (the start of the round
+    # for the first sample) to the own key press. elapsed = own time + wait.
+    # The floor of 1 ms covers one solo round whose first key press was logged
+    # at 0 ms (its first step is not stopping-eligible).
+    pace_own  = log(pmax(cumsum(press - lag(feedback, default = 0)), 1) /
+      1000 / sample_id),
+    # log1p rather than log, so that no waiting (0 s per sample, as in the
+    # solo condition) is a finite value not far below the range of the group
+    # condition
+    pace_wait = log1p(wait / sample_id)
   ) |>
   ungroup() |>
-  select(subject_id, trial_number, sample_id, wait, wait_last, elapsed)
+  select(subject_id, trial_number, sample_id, wait, wait_last, elapsed,
+    pace_trial, pace_own, pace_wait)
 
 # Attach the covariates to the sample-level rows in their original order (the
 # order of the segment-level Stan vectors), and flag
@@ -109,7 +157,8 @@ add_covariates <- function(df_seg) {
   stopifnot(
     nrow(out) == nrow(df_seg),
     identical(out$trial_id, df_seg$trial_id),
-    !anyNA(out$wait), !anyNA(out$wait_last), !anyNA(out$elapsed)
+    !anyNA(out$wait), !anyNA(out$wait_last), !anyNA(out$elapsed),
+    all(is.finite(out$pace_trial)), all(is.finite(out$pace_own))
   )
   out
 }
@@ -125,19 +174,21 @@ seg_group <- add_covariates(df_sampling_group) |>
     dec4 = as.numeric(n_decided >= 4)
   )
 
-# Pace of the group in the preceding round. In each round the pace is the time
-# until the feedback for the second sample, divided by 2 and averaged over the
-# members; the log is taken because it is right-skewed. The preceding round is
-# the previous trial of the group in the data (attention-check trials are not
-# included). It is NA in the first round, which is set to the mean below.
+# Pace in the preceding round. In each round the pace is the time until the
+# feedback for the second sample, divided by 2; in the group condition it is
+# averaged over the members (group pace), in the solo condition it is the
+# participant's own. The log is taken because it is right-skewed. The preceding
+# round is the previous trial of the participant in the data (attention-check
+# trials are not included). It is NA in the first round, which is set to the
+# mean below.
 df_pace <- df_trials |>
-  filter(condition == "group") |>
   transmute(
-    subject_id, group_id, trial_number,
+    subject_id, condition, group_id, trial_number,
     pace = map_dbl(feedback_time_samples,
       \(x) parse_list_string(x)[2] / 2) / 1000
   ) |>
-  group_by(group_id, trial_number) |>
+  group_by(condition, group_id, trial_number,
+    unit = if_else(condition == "group", NA_character_, subject_id)) |>
   mutate(pace = mean(pace)) |>
   ungroup() |>
   arrange(subject_id, trial_number) |>
@@ -146,11 +197,40 @@ df_pace <- df_trials |>
   ungroup() |>
   select(subject_id, trial_number, pace_prev)
 
+# Pace of the preceding rounds. In each round the pace is the time until every
+# member has received the feedback for their last sample, divided by the number
+# of steps of the round (the largest number of samples drawn by a member); in
+# the solo condition it is the participant's own time and number of samples.
+# The time of the consequential choice is not included. pace_past is the log of
+# the mean of these paces over all preceding rounds, NA in the first round.
+df_pace_past <- df_trials |>
+  transmute(
+    subject_id, condition, group_id, trial_number,
+    n_steps  = map_int(rt_sampling, \(x) length(parse_list_string(x))),
+    duration = map2_dbl(feedback_time_samples, n_steps,
+      \(x, n) parse_list_string(x)[n]) / 1000
+  ) |>
+  group_by(condition, group_id, trial_number,
+    unit = if_else(condition == "group", NA_character_, subject_id)) |>
+  mutate(pace = max(duration) / max(n_steps)) |>
+  ungroup() |>
+  arrange(subject_id, trial_number) |>
+  group_by(subject_id) |>
+  mutate(pace_past = log(lag(cummean(pace)))) |>
+  ungroup() |>
+  select(subject_id, trial_number, pace_past)
+
 seg_group <- seg_group |>
-  left_join(df_pace, by = c("subject_id", "trial_number"))
+  left_join(df_pace, by = c("subject_id", "trial_number")) |>
+  left_join(df_pace_past, by = c("subject_id", "trial_number"))
+seg_solo <- seg_solo |>
+  left_join(df_pace, by = c("subject_id", "trial_number")) |>
+  left_join(df_pace_past, by = c("subject_id", "trial_number"))
 stopifnot(
   nrow(seg_group) == nrow(df_sampling_group),
-  identical(seg_group$trial_id, df_sampling_group$trial_id)
+  identical(seg_group$trial_id, df_sampling_group$trial_id),
+  nrow(seg_solo) == nrow(df_sampling_solo),
+  identical(seg_solo$trial_id, df_sampling_solo$trial_id)
 )
 
 # Center and scale the time covariates over the stopping-eligible steps, as for
@@ -168,7 +248,34 @@ extra_scales <- list(
   pace_prev = c(
     center = mean(seg_group$pace_prev[seg_group$can_stop], na.rm = TRUE),
     scale = sd(seg_group$pace_prev[seg_group$can_stop], na.rm = TRUE)),
-  elapsed = c(center = mean(elapsed_pool), scale = sd(elapsed_pool))
+  # Solo: centered on its own mean (so the first round, set to 0, is at the
+  # solo mean) but divided by the group SD, so the pace_prev coefficient is per
+  # the same change in log pace in both conditions. The group scaling is
+  # unchanged, so fit_group_time_ndec_last_pace stays valid.
+  pace_prev_solo = c(
+    center = mean(seg_solo$pace_prev[seg_solo$can_stop], na.rm = TRUE),
+    scale = sd(seg_group$pace_prev[seg_group$can_stop], na.rm = TRUE)),
+  elapsed = c(center = mean(elapsed_pool), scale = sd(elapsed_pool)),
+  # pace_trial and pace_past: as for pace_prev, each condition is centered on
+  # its own mean and both are divided by the group SD.
+  pace_trial = c(center = mean(seg_group$pace_trial[seg_group$can_stop]),
+    scale = sd(seg_group$pace_trial[seg_group$can_stop])),
+  pace_trial_solo = c(center = mean(seg_solo$pace_trial[seg_solo$can_stop]),
+    scale = sd(seg_group$pace_trial[seg_group$can_stop])),
+  pace_past = c(
+    center = mean(seg_group$pace_past[seg_group$can_stop], na.rm = TRUE),
+    scale = sd(seg_group$pace_past[seg_group$can_stop], na.rm = TRUE)),
+  pace_past_solo = c(
+    center = mean(seg_solo$pace_past[seg_solo$can_stop], na.rm = TRUE),
+    scale = sd(seg_group$pace_past[seg_group$can_stop], na.rm = TRUE)),
+  # pace_own: as for the other paces, centered within condition and divided by
+  # the group SD. pace_wait exists only in the group condition.
+  pace_own = c(center = mean(seg_group$pace_own[seg_group$can_stop]),
+    scale = sd(seg_group$pace_own[seg_group$can_stop])),
+  pace_own_solo = c(center = mean(seg_solo$pace_own[seg_solo$can_stop]),
+    scale = sd(seg_group$pace_own[seg_group$can_stop])),
+  pace_wait = c(center = mean(seg_group$pace_wait[seg_group$can_stop]),
+    scale = sd(seg_group$pace_wait[seg_group$can_stop]))
 )
 standardize <- function(seg) {
   seg |>
@@ -181,15 +288,35 @@ standardize <- function(seg) {
         extra_scales$elapsed[["scale"]]
     )
 }
-seg_solo_z  <- standardize(seg_solo)
-# The pace of the preceding round exists only in the group condition. After
-# standardization the first round of each group (no preceding round) is set to
-# 0, i.e. the mean.
+# After standardization the first round (no preceding round) is set to 0, i.e.
+# the mean of the condition.
+seg_solo_z  <- standardize(seg_solo) |>
+  mutate(
+    pace_prev = (pace_prev - extra_scales$pace_prev_solo[["center"]]) /
+      extra_scales$pace_prev_solo[["scale"]],
+    pace_prev = replace_na(pace_prev, 0),
+    pace_trial = (pace_trial - extra_scales$pace_trial_solo[["center"]]) /
+      extra_scales$pace_trial_solo[["scale"]],
+    pace_past = (pace_past - extra_scales$pace_past_solo[["center"]]) /
+      extra_scales$pace_past_solo[["scale"]],
+    pace_past = replace_na(pace_past, 0),
+    pace_own = (pace_own - extra_scales$pace_own_solo[["center"]]) /
+      extra_scales$pace_own_solo[["scale"]]
+  )
 seg_group_z <- standardize(seg_group) |>
   mutate(
     pace_prev = (pace_prev - extra_scales$pace_prev[["center"]]) /
       extra_scales$pace_prev[["scale"]],
-    pace_prev = replace_na(pace_prev, 0)
+    pace_prev = replace_na(pace_prev, 0),
+    pace_trial = (pace_trial - extra_scales$pace_trial[["center"]]) /
+      extra_scales$pace_trial[["scale"]],
+    pace_past = (pace_past - extra_scales$pace_past[["center"]]) /
+      extra_scales$pace_past[["scale"]],
+    pace_past = replace_na(pace_past, 0),
+    pace_own = (pace_own - extra_scales$pace_own[["center"]]) /
+      extra_scales$pace_own[["scale"]],
+    pace_wait = (pace_wait - extra_scales$pace_wait[["center"]]) /
+      extra_scales$pace_wait[["scale"]]
   )
 
 saveRDS(extra_scales, here("output/fit/lockstep_scales.rds"))
@@ -200,7 +327,8 @@ saveRDS(extra_scales, here("output/fit/lockstep_scales.rds"))
 message("Scales (s): ", paste(capture.output(str(extra_scales)), collapse = "\n"))
 print(round(cor(
   seg_group |> filter(can_stop) |>
-    select(step = sample_id, wait, wait_last, elapsed, pace_prev, n_decided),
+    select(step = sample_id, wait, wait_last, elapsed, pace_prev, pace_trial,
+      pace_past, pace_own, pace_wait, n_decided),
   use = "pairwise.complete.obs"
 ), 2))
 print(with(
@@ -214,7 +342,9 @@ make_stan_data <- function(variant) {
   seg  <- if (is_group) seg_group_z else seg_solo_z
   base <- if (is_group) stan_data_group else stan_data_solo
   cols <- variants[[variant]]
-  c(base, list(K = length(cols), x_extra = as.matrix(seg[, cols])))
+  x_extra <- as.matrix(seg[, cols])
+  stopifnot(all(is.finite(x_extra)))
+  c(base, list(K = length(cols), x_extra = x_extra))
 }
 
 
