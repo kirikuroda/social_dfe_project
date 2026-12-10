@@ -13,7 +13,7 @@
 #
 # Figure 2 (lockstep-split-solo-group)
 #   The stopping coefficients that group_pace_split_ndec shares with
-#   solo_pace_own.
+#   solo_pace_own, plus the waiting coefficient of the group model.
 #
 # Figure 3 (lockstep-split-counterfactual)
 #   Mean number of samples predicted under the five scenarios of
@@ -197,9 +197,9 @@ save_pdf_svg(fig_stopping, "lockstep-split-stopping", width = 17.8, height = 9)
 # The paces are centered within condition and divided by the SD of the group
 # condition, and the other predictors use scales pooled over the conditions, so
 # a coefficient refers to the same change in the predictor in both models.
-# Waiting exists only in the group condition (mu_x[2] of the group model), so
-# the pace of the preceding trials is mu_x[3] in the group model and mu_x[2] in
-# the solo model.
+# Waiting exists only in the group condition (mu_x[2] of the group model) and
+# is shown for the group model alone, so the pace of the preceding trials is
+# mu_x[3] in the group model and mu_x[2] in the solo model.
 coefs_shared <- tribble(
   ~label,                           ~group,     ~solo,      ~panel,
   "Sample number",                  "mu[2]",    "mu[2]",    "progress",
@@ -209,6 +209,7 @@ coefs_shared <- tribble(
   "Both outcomes seen",             "mu[6]",    "mu[6]",    "other",
   "Own evidence strength",          "mu[7]",    "mu[7]",    "other",
   "Own pace in the current trial",  "mu_x[1]",  "mu_x[1]",  "other",
+  "Waiting in the current trial",   "mu_x[2]",  NA,         "other",
   "Pace of the preceding trials",   "mu_x[3]",  "mu_x[2]",  "other"
 )
 cond_draws <- list(
@@ -219,6 +220,7 @@ cond_labels <- c(solo = "Solo", group = "Group")
 
 shared_summary <- coefs_shared |>
   pivot_longer(c(group, solo), names_to = "condition", values_to = "variable") |>
+  filter(!is.na(variable)) |>
   mutate(est = map2(condition, variable,
     \(cond, v) summarise_coef(cond_draws[[cond]][[v]]))) |>
   unnest(est) |>
@@ -245,11 +247,11 @@ plot_shared <- function(which_panel, title, x_lab) {
 fig_solo_group <- (
   plot_shared("progress", "Progress of the trial", NULL) +
     scale_x_continuous(limits = c(0, 4.6), breaks = 0:4)
-) / plot_shared("other", "Evidence and pace", x_lab_beta) +
-  plot_layout(heights = c(1, 7), guides = "collect") &
+) / plot_shared("other", "Evidence, pace, and waiting", x_lab_beta) +
+  plot_layout(heights = c(1, 8), guides = "collect") &
   theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
 
-save_pdf_svg(fig_solo_group, "lockstep-split-solo-group", width = 17.8, height = 8)
+save_pdf_svg(fig_solo_group, "lockstep-split-solo-group", width = 17.8, height = 8.5)
 
 
 # Figure 3: counterfactual simulations ---------------------------------------
