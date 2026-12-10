@@ -1,18 +1,23 @@
 # Figure for the lockstep robustness analysis: population-level stopping
 # coefficients of the baseline group model (group_full) and of the model with
-# the extra stopping covariates (group_time_ndec_last; see 08_lockstep.R).
+# the extra stopping covariates (group_time_ndec_last_pace; see 08_lockstep.R).
 #
 #   A  stopping coefficients (posterior mean, 95% credible interval). The two
 #      predictors that track how far the round has progressed (step number,
 #      elapsed time) are an order of magnitude larger and get their own panel.
 #   B  increase in the log-odds of stopping by the number of decided peers:
-#      beta_social_intercept plus the dec2-dec4 increments. The baseline model
+#      dec1 (beta_social_intercept) plus the dec2-dec4 increments. The baseline model
 #      has a single offset for "at least one peer has decided".
+#
+# A second figure compares the stopping coefficients that the group model
+# (group_time_ndec_last_pace) shares with the solo model (solo_time_pace).
 #
 # The population-level draws are cached in output/fit/pop_draws_lockstep.rds;
 # delete the file after refitting.
 #
-# Output: output/figure/lockstep-stopping.pdf (and .png for docs/).
+# Output: output/figure/lockstep-stopping.pdf and lockstep-solo-group.pdf, each
+# with an .svg copy for docs/ (vector, converted from the PDF with pdftocairo
+# so the text is kept as outlines and does not depend on installed fonts).
 
 library(tidyverse)
 library(here)
@@ -22,22 +27,36 @@ source(here("function/R/plot_settings.R"))
 
 models <- c(
   group_full           = "Baseline",
-  group_time_ndec_last = "With time and peer-count covariates"
+  group_time_ndec_last_pace = "With time and peer-count covariates"
 )
 
 
 # Population-level draws -----------------------------------------------------
 
+# Fits whose draws are needed: the two group models of the main figure and the
+# solo model of the solo-group comparison. Fits missing from the cache are read
+# and added to it.
+fit_names <- c(names(models), "solo_time_pace")
 draws_path <- here("output/fit/pop_draws_lockstep.rds")
-if (file.exists(draws_path)) {
-  pop_draws <- readRDS(draws_path)
-} else {
-  pop_draws <- imap(models, \(label, name) {
+pop_draws <- if (file.exists(draws_path)) readRDS(draws_path) else list()
+missing_fits <- setdiff(fit_names, names(pop_draws))
+if (length(missing_fits) > 0) {
+  for (name in missing_fits) {
     fit  <- readRDS(here("output/fit", paste0("fit_", name, ".rds")))
-    vars <- if (name == "group_full") "mu" else c("mu", "mu_x")
-    as_draws_df(fit$draws(vars))
-  })
+    vars <- intersect(c("mu", "mu_x"), fit$metadata()$stan_variables)
+    pop_draws[[name]] <- as_draws_df(fit$draws(vars))
+    rm(fit)
+  }
   saveRDS(pop_draws, draws_path)
+}
+
+# Save a figure as PDF and as an SVG copy for the report.
+save_pdf_svg <- function(plot, name, width, height) {
+  save_pdf(plot, paste0(name, ".pdf"), width = width, height = height)
+  status <- system2("pdftocairo", c("-svg",
+    shQuote(file.path(out_dir, paste0(name, ".pdf"))),
+    shQuote(file.path(out_dir, paste0(name, ".svg")))))
+  stopifnot(status == 0)
 }
 
 summarise_coef <- function(x) {
@@ -49,7 +68,7 @@ summarise_coef <- function(x) {
 
 # Rows of mu / mu_x as documented in group_full_extra.stan and 08_lockstep.R.
 # beta_intercept is omitted (several predictors are scaled but not centered, so
-# it has no direct interpretation); beta_social_intercept and dec2-dec4 are
+# it has no direct interpretation); dec1 (beta_social_intercept) and dec2-dec4 are
 # shown in Panel B.
 coefs <- tribble(
   ~variable,  ~label,                         ~panel,
@@ -63,10 +82,11 @@ coefs <- tribble(
   "mu[8]",    "Social evidence strength",     "other",
   "mu[10]",   "Own-social agreement",         "other",
   "mu_x[1]",  "Waiting time (cumulative)",    "other",
-  "mu_x[2]",  "Waiting time (last sample)",   "other"
+  "mu_x[2]",  "Waiting time (last sample)",   "other",
+  "mu_x[4]",  "Pace of the preceding round",  "other"
 )
 
-coef_summary <- imap(pop_draws, \(d, name) {
+coef_summary <- imap(pop_draws[names(models)], \(d, name) {
   coefs |>
     filter(variable %in% names(d)) |>
     mutate(est = map(variable, \(v) summarise_coef(d[[v]]))) |>
@@ -113,18 +133,18 @@ x_lab_beta <- expression(paste("Estimates (", beta, ")"))
 
 p_progress <- plot_coefs("progress", "Progress of the round", NULL) +
   scale_x_continuous(limits = c(0, 4.6), breaks = 0:4)
-p_other <- plot_coefs("other", "Evidence and waiting time", x_lab_beta) +
+p_other <- plot_coefs("other", "Evidence, waiting time, and pace", x_lab_beta) +
   scale_x_continuous(breaks = seq(-0.4, 0.4, 0.2))
 
 
 # Panel B: stopping by number of decided peers --------------------------------
 
-d_ext  <- pop_draws$group_time_ndec_last
+d_ext  <- pop_draws$group_time_ndec_last_pace
 d_base <- pop_draws$group_full
 
 # dec2-dec4 are the last three extra covariates (see `variants` in
-# 08_lockstep.R); their cumulative sums add to beta_social_intercept (mu[9]).
-dec_cols <- paste0("mu_x[", 4:6, "]")
+# 08_lockstep.R); their cumulative sums add to dec1 (beta_social_intercept, mu[9]).
+dec_cols <- paste0("mu_x[", 5:7, "]")
 offset_summary <- tibble(n_decided = 1:4) |>
   mutate(est = map(n_decided, \(n) {
     summarise_coef(d_ext[["mu[9]"]] +
@@ -157,7 +177,7 @@ p_offset <- ggplot(offset_summary, aes(n_decided, mean)) +
 
 fig_lockstep <- (
   ((p_progress + labs(tag = "A")) / p_other +
-    plot_layout(heights = c(2, 9), guides = "collect")) |
+    plot_layout(heights = c(2, 10), guides = "collect")) |
     (p_offset + labs(tag = "B"))
 ) +
   plot_layout(widths = c(1.5, 1)) &
@@ -168,6 +188,63 @@ fig_lockstep <- (
     plot.tag          = element_text(hjust = 0, vjust = 1)
   )
 
-save_pdf(fig_lockstep, "lockstep-stopping.pdf", width = 17.8, height = 8.5)
-ggsave(file.path(out_dir, "lockstep-stopping.png"), plot = fig_lockstep,
-  width = 17.8, height = 8.5, units = "cm", dpi = 300, bg = "white")
+save_pdf_svg(fig_lockstep, "lockstep-stopping", width = 17.8, height = 8.5)
+
+
+# Solo versus group: shared stopping coefficients ---------------------------
+
+# Stopping predictors that enter both models. Rows of mu / mu_x as documented
+# in solo_extra.stan, group_full_extra.stan and `variants` in 08_lockstep.R.
+# All of them are standardized with scales pooled over the two conditions (the
+# pace of the preceding round is centered within condition), so a coefficient
+# refers to the same change in the predictor in both models.
+coefs_shared <- tribble(
+  ~label,                         ~group,     ~solo,      ~panel,
+  "Step number",                  "mu[2]",    "mu[2]",    "progress",
+  "Elapsed time",                 "mu_x[3]",  "mu_x[1]",  "progress",
+  "Trial number",                 "mu[3]",    "mu[3]",    "other",
+  "Outcome size",                 "mu[4]",    "mu[4]",    "other",
+  "Outcome extremity",            "mu[5]",    "mu[5]",    "other",
+  "Both outcomes seen",           "mu[6]",    "mu[6]",    "other",
+  "Own evidence strength",        "mu[7]",    "mu[7]",    "other",
+  "Pace of the preceding round",  "mu_x[4]",  "mu_x[2]",  "other"
+)
+cond_draws <- list(
+  group = pop_draws$group_time_ndec_last_pace,
+  solo  = pop_draws$solo_time_pace
+)
+cond_labels <- c(solo = "Solo", group = "Group")
+
+shared_summary <- coefs_shared |>
+  pivot_longer(c(group, solo), names_to = "condition", values_to = "variable") |>
+  mutate(est = map2(condition, variable,
+    \(cond, v) summarise_coef(cond_draws[[cond]][[v]]))) |>
+  unnest(est) |>
+  mutate(
+    label     = factor(label, levels = rev(coefs_shared$label)),
+    condition = factor(cond_labels[condition], levels = cond_labels)
+  )
+
+plot_shared <- function(which_panel, title, x_lab) {
+  shared_summary |>
+    filter(panel == which_panel) |>
+    ggplot(aes(mean, label, color = condition)) +
+    geom_vline(xintercept = 0, color = col_grey, linewidth = 0.3) +
+    geom_pointrange(aes(xmin = lower, xmax = upper),
+      position = position_dodge(width = 0.55),
+      size = 0.3, linewidth = 0.5) +
+    scale_color_manual(
+      values = setNames(col_condition[names(cond_labels)], cond_labels),
+      guide = guide_legend(reverse = TRUE)) +
+    labs(x = x_lab, y = NULL, title = title, color = NULL) +
+    theme_lockstep
+}
+
+fig_solo_group <- (
+  plot_shared("progress", "Progress of the round", NULL) /
+    plot_shared("other", "Evidence and pace", x_lab_beta) +
+    plot_layout(heights = c(2, 6), guides = "collect")
+) &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
+
+save_pdf_svg(fig_solo_group, "lockstep-solo-group", width = 17.8, height = 8)
